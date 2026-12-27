@@ -6,7 +6,7 @@ Tugas Akhir Fisika Dasar
 
 Program ini mensimulasikan gerak suspensi (massa, pegas, dan peredam) dalam 3D berdasarkan data masukan pengguna, lalu membandingkan hasilnya dengan teori.
 
-## Anggota Kelompok 4
+## Kelompok 4
 
 | No. | Nama | NIM |
 |---|---|---|
