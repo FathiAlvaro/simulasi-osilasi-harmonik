@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SuspensiSim 3D</title>
+<meta name="claude:search" content="Simulasi interaktif osilasi harmonik teredam pada suspensi. Atur massa, konstanta pegas, dan redaman, lalu lihat animasi 3D, grafik posisi, ruang fase, dan hasil periode serta energi.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8edf0;--card:#fff;--ink:#14222c;--mut:#566873;--line:#cbd5db;--pegas:#007c80;--bodi:#d3382f;--ok:#2c8a45}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a21;--card:#18252e;--ink:#e7eef2;--mut:#98abb6;--line:#2e404c;--pegas:#38c3c3;--bodi:#ff6b60;--ok:#5fcf7b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a21;--card:#18252e;--ink:#e7eef2;--mut:#98abb6;--line:#2e404c;--pegas:#38c3c3;--bodi:#ff6b60;--ok:#5fcf7b;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1050px;margin:auto;padding:16px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.w{grid-column:1/-1}
+h1{margin:0;font-size:1.8rem}h2{margin:0 0 4px;font-size:1rem}
+p{margin:0;color:var(--mut)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+canvas{width:100%;display:block}
+#c3{height:430px;touch-action:none;cursor:grab}#cx,#cp{height:200px}
+.in{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+label{font-size:.85rem;color:var(--mut)}
+input,button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input[type=number]{width:100%}
+button{cursor:pointer}button[aria-pressed=true]{border-color:var(--pegas);box-shadow:inset 0 -3px var(--pegas)}
+:focus-visible{outline:2px solid var(--pegas)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+#seek{flex:1;min-width:140px;accent-color:var(--bodi);padding:0}
+#err{color:var(--bodi)}
+dl{display:grid;grid-template-columns:auto auto;gap:4px 16px;margin:0;justify-content:start}dt{color:var(--mut)}dd{margin:0;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<div class="w"><h1>SuspensiSim 3D</h1><p>Osilasi harmonik teredam pada suspensi: m x″ = −k x − c x′</p></div>
+<section class="w">
+<div class="row" id="pre"></div>
+<div class="in" id="in"></div>
+<p id="err" role="alert"></p>
+</section>
+<section>
+<canvas id="c3" aria-label="Animasi 3D suspensi"></canvas>
+<div class="row"><button id="play">Jeda</button><input id="seek" type="range" min="0" value="0" aria-label="Waktu"></div>
+<p id="now"></p>
+</section>
+<div style="display:grid;gap:12px;min-width:0">
+<section><h2>Posisi (cm) terhadap waktu (s)</h2><canvas id="cx"></canvas></section>
+<section><h2>Ruang fase: x (cm) terhadap v (cm/s)</h2><canvas id="cp"></canvas></section>
+</div>
+<section class="w"><h2>Hasil</h2><dl id="out"></dl></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), dt=.0005;
+const F=[['m','Massa m (kg)'],['k','Pegas k (N/m)'],['c','Redaman c (N·s/m)'],['A','Simpangan awal (cm)'],['v','Kecepatan awal (cm/s)'],['d','Durasi (s), maks 120']];
+const P={Mobil:[300,25000,800,8],Motor:[100,12000,300,6],'Kasur pegas':[80,6000,40,10]};
+F.forEach(([i,l])=>$('in').insertAdjacentHTML('beforeend',`<label>${l}<input type="number" step="any" id="${i}"></label>`));
+let S,i=0,jalan=!matchMedia('(prefers-reduced-motion:reduce)').matches,yaw=.6,last=0;
+for(const n in P){const b=document.createElement('button');b.textContent=n;b.onclick=()=>preset(n);$('pre').append(b)}
+function preset(n){[...P[n],0,10].forEach((v,j)=>$(F[j][0]).value=v);mark(n);hitung()}
+function mark(n){[...$('pre').children].forEach(b=>b.setAttribute('aria-pressed',b.textContent===n))}
+function hitung(){
+ const [m,k,c,Acm,vcm,d]=F.map(f=>parseFloat($(f[0]).value)), A=Acm/100, v0=vcm/100;
+ if(![m,k,c,A,v0,d].every(Number.isFinite)||m<=0||k<=0||c<0||d<=0||d>120||(!A&&!v0)){$('err').textContent='Data tidak valid: m dan k > 0, c ≥ 0, durasi 0–120 s, simpangan dan kecepatan awal tidak boleh dua-duanya nol.';return}
+ const w0=Math.sqrt(k/m),T0=2*Math.PI/w0,z=c/(2*Math.sqrt(k*m)),Td=z<1?T0/Math.sqrt(1-z*z):null;
+ const N=Math.max(1,Math.floor(d/dt)),X=new Float64Array(N),V=new Float64Array(N),nol=[];
+ let x=A,v=v0,lalu=(A>=0&&v0===0)?-1:A;
+ for(let j=0;j<N;j++){v+=(-k*x-c*v)/m*dt;x+=v*dt;X[j]=x;V[j]=v;if(lalu<0&&x>=0)nol.push(j*dt);lalu=x}
+ if(!X.every(Number.isFinite)||Math.max(w0,c/m)*dt>1){$('err').textContent='Nilai terlalu ekstrem untuk langkah waktu 0,0005 s. Kecilkan k atau c, atau besarkan m.';return}
+ $('err').textContent='';
+ const E=j=>.5*m*V[j]**2+.5*k*X[j]**2;
+ const xm=X.reduce((a,b)=>Math.max(a,Math.abs(b)),1e-12),vm=V.reduce((a,b)=>Math.max(a,Math.abs(b)),1e-12);
+ S={m,k,X,V,N,E,d,xm,vm,amp:Math.max(Math.abs(A),Math.abs(v0)/w0)};
+ $('seek').max=N-1;i=0;
+ const n=nol.length-1,r=[['ω₀',w0.toFixed(3)+' rad/s'],['T₀ / f₀',T0.toFixed(3)+' s / '+(1/T0).toFixed(3)+' Hz'],['ζ',z.toFixed(3)],['Jenis',z===0?'Tanpa redaman (OHS murni)':z<1?'Kurang teredam (underdamped)':z===1?'Redaman kritis':'Lewat teredam (overdamped)'],['Jumlah osilasi terhitung',Math.max(n,0)]];
+ if(Td)r.push(['Periode teredam teori',Td.toFixed(3)+' s']);
+ if(n>=1){const Tu=(nol[n]-nol[0])/n,b=Td||T0;r.push(['Periode terukur',Tu.toFixed(3)+' s (selisih '+(Math.abs(Tu-b)/b*100).toFixed(2)+'%)'])}
+ if(nol.length>=11){const s=nol[10]-nol[0];r.push(['Stopwatch 10 osilasi',s.toFixed(3)+' s → T = '+(s/10).toFixed(3)+' s'])}
+ r.push(['Energi awal / akhir',E(0).toFixed(3)+' J / '+E(N-1).toFixed(3)+' J']);
+ $('out').innerHTML=r.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');
+}
+const col=n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n);
+function ctx(id){const e=$(id),r=devicePixelRatio||1,w=e.clientWidth,h=e.clientHeight;if(e.width!==Math.round(w*r)||e.height!==Math.round(h*r)){e.width=Math.round(w*r);e.height=Math.round(h*r)}const g=e.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.lineJoin='round';return[g,w,h]}
+function garis(g,pts,c,l=1.5){g.strokeStyle=c;g.lineWidth=l;g.beginPath();pts.forEach((p,j)=>j?g.lineTo(...p):g.moveTo(...p));g.stroke()}
+function titik(g,p,c){g.fillStyle=c;g.beginPath();g.arc(...p,5,0,7);g.fill()}
+function scene(){
+ const [g,w,h]=ctx('c3'),u=Math.min(w/3.4,h/5.6),cs=Math.cos(yaw),sn=Math.sin(yaw);
+ const p=(x,y,z)=>[w/2+(x*cs-y*sn)*u,h/2-(z-1.1)*u*.95-(x*sn+y*cs)*u*.35];
+ const zc=.2+S.X[i]/S.amp,top=zc+.4,s=.55,q=[[-s,-s],[s,-s],[s,s],[-s,s],[-s,-s]];
+ garis(g,Array.from({length:61},(_,j)=>p(.75*Math.cos(j/30*Math.PI),.75*Math.sin(j/30*Math.PI),.2)),col('line'),1);
+ garis(g,[p(-1.1,-.6,3.2),p(1.1,-.6,3.2),p(1.1,.6,3.2),p(-1.1,.6,3.2),p(-1.1,-.6,3.2)],col('mut'),4);
+ garis(g,Array.from({length:280},(_,j)=>{const f=j/279,a=f*28*Math.PI;return p(.28*Math.cos(a),.28*Math.sin(a),top+(3.2-top)*f)}),col('pegas'),2);
+ for(const z of[zc-.4,top])garis(g,q.map(([x,y])=>p(x,y,z)),col('bodi'),2.5);
+ q.slice(0,4).forEach(([x,y])=>garis(g,[p(x,y,zc-.4),p(x,y,top)],col('bodi'),2.5));
+}
+function plot(id,fx,fy,xa,xb,ym,trail){
+ const [g,w,h]=ctx(id),L=44,B=18;
+ const p=(a,b)=>[L+(a-xa)/(xb-xa)*(w-L-8),(h-B)/2-b/ym*(h-B-16)/2];
+ g.fillStyle=col('mut');g.font='12px Barlow,sans-serif';
+ for(const y of[ym,0,-ym]){garis(g,[p(xa,y),p(xb,y)],col('line'),1);g.fillText(y.toPrecision(2),0,p(xa,y)[1]+4)}
+ g.fillText(xa.toPrecision(2),L,h-3);g.textAlign='right';g.fillText(xb.toPrecision(2),w-4,h-3);g.textAlign='left';
+ const st=Math.max(1,Math.floor(S.N/2000)),path=(a,b)=>{const r=[];for(let j=a;j<=b;j+=st)r.push(p(fx(j),fy(j)));return r};
+ garis(g,path(0,S.N-1),col('mut'),1);
+ if(trail)garis(g,path(Math.max(0,i-4000),i),col('bodi'),2.5);
+ titik(g,p(fx(i),fy(i)),col(trail?'ok':'bodi'));
+}
+function draw(){
+ scene();const x=j=>S.X[j]*100,v=j=>S.V[j]*100;
+ plot('cx',j=>j*dt,x,0,S.d,S.xm*100);
+ plot('cp',v,x,-S.vm*100,S.vm*100,S.xm*100,true);
+ $('seek').value=i;
+ $('now').textContent=`t = ${(i*dt).toFixed(2)} s, x = ${x(i).toFixed(2)} cm, v = ${v(i).toFixed(2)} cm/s, E = ${S.E(i).toFixed(2)} J`;
+ $('play').textContent=jalan?'Jeda':i>=S.N-1?'Ulangi':'Putar';
+}
+function loop(t){
+ if(jalan){i=Math.min(S.N-1,i+Math.round(Math.min(t-last,100)/1000/dt));if(i>=S.N-1)jalan=false}
+ last=t;draw();requestAnimationFrame(loop);
+}
+$('play').onclick=()=>{if(!jalan&&i>=S.N-1)i=0;jalan=!jalan};
+$('seek').oninput=e=>{i=+e.target.value;jalan=false};
+$('in').onchange=()=>{mark();hitung()};
+let px=null;const c3=$('c3');
+c3.onpointerdown=e=>{px=e.clientX;c3.setPointerCapture(e.pointerId)};
+c3.onpointermove=e=>{if(px!==null){yaw+=(e.clientX-px)*.01;px=e.clientX}};
+c3.onpointerup=c3.onpointercancel=()=>px=null;
+preset('Mobil');requestAnimationFrame(t=>{last=t;loop(t)});
+</script>
+</body>
+</html>
